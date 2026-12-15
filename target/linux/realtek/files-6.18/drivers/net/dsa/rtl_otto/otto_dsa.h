@@ -144,6 +144,8 @@ struct otto_dsa_port {
 	bool vlan_filtering:1;
 	unsigned long rate_police_egress;
 	unsigned long rate_police_ingress;
+	unsigned long storm_bcast;
+	u32 storm_bcast_police;
 	unsigned long sample_cookie;
 	struct psample_group __rcu *sample_group;
 	u32 sample_rate;
@@ -151,6 +153,7 @@ struct otto_dsa_port {
 	u8 sample_user_cookie[TC_COOKIE_MAX_SIZE];
 	u8 sample_user_cookie_len;
 	u16 pie_rules;
+	u16 pie_bcast;
 	u8 ingress_mirrors;
 	u32 ets_handle;
 	u16 ets_children;
@@ -458,9 +461,11 @@ struct otto_dsa_cfg {
 				   int pvid);
 	void (*vlan_port_keep_tag_set)(struct otto_dsa_priv *priv, int port, bool keep_outer,
 				       bool keep_inner);
-	void (*vlan_set_igr_filter)(struct otto_dsa_priv *priv, int port, enum igr_filter state);
 	void (*vlan_set_egr_filter)(struct otto_dsa_priv *priv, int port, enum egr_filter state);
+	void (*l2_enable_bcast_flood)(struct otto_dsa_priv *priv, int port, bool enable);
+	void (*l2_enable_flood)(struct otto_dsa_priv *priv, int port, bool enable);
 	void (*l2_enable_learning)(struct otto_dsa_priv *priv, int port, bool enable);
+	void (*l2_enable_mcast_flood)(struct otto_dsa_priv *priv, int port, bool enable);
 	int (*l2_fast_age)(struct otto_dsa_priv *priv, int port, int vid);
 	u64 (*l2_read_cam)(int idx, struct otto_l2_entry *e);
 	u64 (*l2_read_entry_using_hash)(u32 hash, u32 position, struct otto_l2_entry *e);
@@ -471,9 +476,6 @@ struct otto_dsa_cfg {
 	void (*l2_write_entry_using_hash)(struct otto_dsa_priv *priv, u32 hash, u32 pos,
 					struct otto_l2_entry *e);
 	void (*l2_write_mcast_pmask)(int idx, u64 portmask);
-	void (*enable_flood)(struct otto_dsa_priv *priv, int port, bool enable);
-	void (*enable_mcast_flood)(struct otto_dsa_priv *priv, int port, bool enable);
-	void (*enable_bcast_flood)(struct otto_dsa_priv *priv, int port, bool enable);
 	void (*set_static_move_action)(struct otto_dsa_priv *priv, int port, bool forward);
 	int (*stp_get)(struct otto_dsa_priv *priv, u16 msti, int port);
 	void (*stp_set)(struct otto_dsa_priv *priv, u16 msti, int port, int state);
@@ -537,6 +539,7 @@ struct otto_dsa_cfg {
 	u64 (*l2_hash_seed)(u64 mac, u32 vid);
 	u32 (*l2_hash_key)(struct otto_dsa_priv *priv, u64 seed);
 	u32 vlan_port_aft;
+	u32 vlan_port_igr_fltr;
 	void (*vlan_fwd_on_inner)(struct otto_dsa_priv *priv, int port, bool is_set);
 	void (*vlan_qinq_setup)(struct otto_dsa_priv *priv);
 	void (*vlan_port_qinq_set)(struct otto_dsa_priv *priv, int port, bool enable);
@@ -562,6 +565,11 @@ struct otto_dsa_cfg {
 				    u64 rate_bytes_ps, u32 burst);
 	u32 tc_max_burst;
 	int sflow_ctrl;
+	void (*storm_init)(struct otto_dsa_priv *priv);
+	int (*storm_bcast_set)(struct otto_dsa_priv *priv, int port, u32 rate, u32 burst);
+	u32 storm_milli_pkts;
+	u32 storm_max_rate;
+	u32 storm_max_burst;
 	void (*qos_init)(struct otto_dsa_priv *priv);
 	int (*trk_mbr_ctr)(int group);
 	void (*lag_switch_init)(struct otto_dsa_priv *priv);
@@ -669,6 +677,10 @@ struct otto_dsa_priv {
 	 * periodically.
 	 */
 	struct mutex counters_lock;
+
+	struct notifier_block vlan_mac_nb;
+	struct delayed_work vlan_mac_work;
+	u8 vlan_mac_retry_shift;
 
 	/* What keeps the L2 entries, by L2 index and by key, see otto_fdb.c */
 	struct xarray l2_holds;
